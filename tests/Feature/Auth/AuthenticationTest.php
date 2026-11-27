@@ -32,6 +32,47 @@ class AuthenticationTest extends TestCase
         $response->assertRedirect(route('dashboard', absolute: false));
     }
 
+    public function test_same_origin_login_works_without_a_csrf_token(): void
+    {
+        $user = User::factory()->withoutTwoFactor()->create();
+        $this->app['env'] = 'production';
+
+        $this->withHeader('Sec-Fetch-Site', 'same-origin')->post(route('login.store'), [
+            'email' => $user->email,
+            'password' => 'password',
+        ])->assertRedirect(route('dashboard', absolute: false));
+
+        $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_cross_site_login_without_a_csrf_token_is_rejected(): void
+    {
+        $user = User::factory()->withoutTwoFactor()->create();
+        $this->app['env'] = 'production';
+
+        $this->withHeader('Sec-Fetch-Site', 'cross-site')->post(route('login.store'), [
+            'email' => $user->email,
+            'password' => 'password',
+        ])->assertStatus(419);
+
+        $this->assertGuest();
+    }
+
+    public function test_login_with_a_csrf_token_still_works_without_fetch_metadata(): void
+    {
+        $user = User::factory()->withoutTwoFactor()->create();
+        $this->app['env'] = 'production';
+
+        $this->withSession(['_token' => 'test-csrf-token'])
+            ->withHeader('X-CSRF-TOKEN', 'test-csrf-token')
+            ->post(route('login.store'), [
+                'email' => $user->email,
+                'password' => 'password',
+            ])->assertRedirect(route('dashboard', absolute: false));
+
+        $this->assertAuthenticatedAs($user);
+    }
+
     public function test_users_with_two_factor_enabled_are_redirected_to_two_factor_challenge()
     {
         if (! Features::canManageTwoFactorAuthentication()) {
